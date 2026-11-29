@@ -78,7 +78,7 @@ textarea{width:100%;min-height:100px;padding:12px;border:1px solid var(--border)
 .home h1{font-size:28px;line-height:1.25;margin:8px 0 8px;font-weight:700}
 .lede{font-size:14px;line-height:1.65;color:var(--sub);margin-bottom:18px}
 .hero{display:flex;gap:16px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
-.ring{width:76px;height:76px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p)*1%), var(--border) 0);display:grid;place-items:center;flex:none}
+.ring{width:76px;height:76px;border-radius:50%;background:conic-gradient(var(--accent) var(--p, 0%), var(--border) 0);display:grid;place-items:center;flex:none}
 .ring span{width:60px;height:60px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:16px;font-weight:700}
 .hero-kicker{font-size:12px;color:var(--sub)}
 .hero-num{font-size:26px;font-weight:700;letter-spacing:-.03em;margin:2px 0}
@@ -125,11 +125,11 @@ textarea{width:100%;min-height:100px;padding:12px;border:1px solid var(--border)
   <h1 id="homeHello">今天学点什么</h1>
   <p class="lede">先定今天学几个。有学过的词，会先问你要不要复习。选完才进入卡片。背面是核心感觉和想象画面，不是中文对译。</p>
   <section class="hero">
-    <div class="ring" id="planRing" style="--p:0"><span id="planRingText">0%</span></div>
+    <div class="ring" id="planRing" style="--p:0%"><span id="planRingText">0%</span></div>
     <div>
-      <div class="hero-kicker">今日进度</div>
-      <div class="hero-num"><span id="todayCount">0</span> / <span id="planEcho">15</span></div>
-      <div class="hero-sub">已掌握 <span id="masteredCount">0</span> · 词库 <span id="libCount">—</span> · 造句 <span id="recordCountHeader">0</span></div>
+      <div class="hero-kicker">学过的词</div>
+      <div class="hero-num"><span id="deckDone">0</span> / <span id="libCount">—</span></div>
+      <div class="hero-sub">已掌握 <span id="masteredCount">0</span> · 今天判断过 <span id="todayCount">0</span> 个<br><span id="resumeLine">还没开始</span></div>
     </div>
   </section>
   <section class="block">
@@ -318,6 +318,19 @@ textarea{width:100%;min-height:100px;padding:12px;border:1px solid var(--border)
     document.getElementById('word').textContent = x.w || '';
     document.getElementById('phonetic').textContent = x.ph || '';
     document.getElementById('pos').textContent = x.p || '';
+    var senseEl = document.getElementById('sense');
+    var sceneEl = document.getElementById('scene');
+    var exEl = document.getElementById('examples');
+    if (senseEl) senseEl.textContent = x.s || '';
+    if (sceneEl) sceneEl.textContent = x.c || '';
+    if (exEl) {
+      exEl.innerHTML = '';
+      (x.e || []).forEach(function (line) {
+        var li = document.createElement('li');
+        li.textContent = line;
+        exEl.appendChild(li);
+      });
+    }
     document.getElementById('loading').style.display = 'none';
     var learn = document.getElementById('learnMode');
     if (learn) learn.style.display = 'none';
@@ -331,6 +344,7 @@ let reviewQueue = [];
 let inReview = false;
 let continueAfterReview = false;
 let sessionLeft = 0;
+let showing = null;
 
 function getPlan() {
   let n = 15;
@@ -346,18 +360,14 @@ function setPlan(n) {
 }
 function todayKey() { return new Date().toDateString(); }
 function todayNewCount() {
-  try {
-    const n = localStorage.getItem('todayNew_' + todayKey());
-    if (n != null) return parseInt(n, 10) || 0;
-    return parseInt(localStorage.getItem('todayLearn_' + todayKey()) || '0', 10) || 0;
-  } catch (e) { return 0; }
+  try { return parseInt(localStorage.getItem('todayJudged_' + todayKey()) || '0', 10) || 0; }
+  catch (e) { return 0; }
 }
 function bumpTodayNew() {
   try {
-    const k = 'todayNew_' + todayKey();
+    const k = 'todayJudged_' + todayKey();
     const n = (parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1;
     localStorage.setItem(k, String(n));
-    localStorage.setItem('todayLearn_' + todayKey(), String(n));
   } catch (e) {}
 }
 function learnedWords() {
@@ -385,12 +395,21 @@ function renderHome() {
   const echo = document.getElementById('planEcho');
   if (echo) echo.textContent = plan;
   const lib = document.getElementById('libCount');
-  if (lib) lib.textContent = (words && words.length) || 0;
-  const pct = plan ? Math.min(100, Math.round(done / plan * 100)) : 0;
+  const total = (words && words.length) || 0;
+  if (lib) lib.textContent = total;
+  const marked = learned;
+  const deck = document.getElementById('deckDone');
+  if (deck) deck.textContent = marked;
+  const pct = total ? Math.round(marked / total * 100) : 0;
   const ring = document.getElementById('planRing');
-  if (ring) ring.style.setProperty('--p', pct);
+  if (ring) ring.style.setProperty('--p', pct + '%');
   const ringText = document.getElementById('planRingText');
   if (ringText) ringText.textContent = pct + '%';
+  const resume = document.getElementById('resumeLine');
+  if (resume) {
+    const at = total ? (Math.min(Math.max(current, 0), total - 1) + 1) : 0;
+    resume.textContent = total ? ('下次从第 ' + at + ' 个词继续') : '';
+  }
   const chips = document.getElementById('planChips');
   if (chips && !chips.dataset.ready) {
     chips.dataset.ready = '1';
@@ -496,22 +515,44 @@ function finishReview() {
   if (note) note.textContent = '复习结束。答不上的已记成不确定。';
 }
 
+function paintWord(w, hintText) {
+  showing = w || null;
+  const wordEl = document.getElementById('word');
+  if (wordEl) wordEl.textContent = (w && w.word) ? String(w.word) : '—';
+  const ph = document.getElementById('phonetic');
+  const pos = document.getElementById('pos');
+  if (ph) ph.textContent = (w && w.phonetic) || '';
+  if (pos) pos.textContent = (w && w.pos) || '';
+  const sense = document.getElementById('sense');
+  const scene = document.getElementById('scene');
+  const examples = document.getElementById('examples');
+  if (sense) sense.textContent = (w && w.sense) || '';
+  if (scene) scene.textContent = (w && w.scene) || '';
+  if (examples) {
+    examples.innerHTML = '';
+    ((w && w.examples) || []).forEach(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      examples.appendChild(li);
+    });
+  }
+  const card = document.getElementById('card');
+  if (card) card.classList.remove('expanded');
+  expanded = false;
+  const hint = document.getElementById('hint');
+  if (hint) {
+    hint.style.display = 'block';
+    hint.textContent = hintText || '点击卡片查看核心感觉';
+  }
+}
+
 function renderReview() {
   if (!reviewQueue.length) {
     inReview = false;
     renderLearn();
     return;
   }
-  const w = reviewQueue[0];
-  document.getElementById('word').textContent = w.word;
-  document.getElementById('phonetic').textContent = w.phonetic || '';
-  document.getElementById('pos').textContent = w.pos;
-  document.getElementById('sense').textContent = '';
-  document.getElementById('scene').textContent = '';
-  document.getElementById('examples').innerHTML = '';
-  document.getElementById('card').classList.remove('expanded');
-  document.getElementById('hint').textContent = '盲测：这个词你还记得吗？';
-  document.getElementById('hint').style.display = 'block';
+  paintWord(reviewQueue[0], '盲测：先想核心感觉，点开卡片再对');
   updateStudyBar();
 }
 
@@ -638,42 +679,27 @@ function getFilteredWords() {
 }
 
 function renderLearn() {
-  const wordEl = document.getElementById('word');
   const list = getFilteredWords();
-  if (!wordEl) return;
   if (!list.length) {
-    wordEl.textContent = '（无词）';
+    paintWord(null, '这个分类里没有词');
+    const wordEl = document.getElementById('word');
+    if (wordEl) wordEl.textContent = '（无词）';
+    updateStudyBar();
     return;
   }
   if (!Number.isFinite(current) || current < 0 || current >= list.length) current = 0;
-  const w = list[current] || list[0];
-  wordEl.textContent = (w && w.word) ? String(w.word) : '—';
-  const ph = document.getElementById('phonetic');
-  const pos = document.getElementById('pos');
-  if (ph) ph.textContent = (w && w.phonetic) || '';
-  if (pos) pos.textContent = (w && w.pos) || '';
-  const sense = document.getElementById('sense');
-  const scene = document.getElementById('scene');
-  const examples = document.getElementById('examples');
-  if (sense) sense.textContent = (w && w.sense) || '';
-  if (scene) scene.textContent = (w && w.scene) || '';
-  if (examples) examples.innerHTML = ((w && w.examples) || []).map(e => '<li>' + e + '</li>').join('');
-  const card = document.getElementById('card');
-  if (card) card.classList.remove('expanded');
-  expanded = false;
-  const hint = document.getElementById('hint');
-  if (hint) {
-    hint.style.display = 'block';
-    hint.textContent = '点击卡片查看核心感觉';
-  }
-  void wordEl.offsetWidth;
+  paintWord(list[current] || list[0], '点击卡片查看核心感觉');
   updateStudyBar();
 }
 
 function playPronunciation(type) {
-  const list = getFilteredWords();
-  if (!list.length) return;
-  const word = encodeURIComponent(list[current].word);
+  const el = document.getElementById('word');
+  const shown = el && el.textContent ? el.textContent.trim() : '';
+  const wordText = (shown && shown !== '—' && shown !== '（无词）')
+    ? shown
+    : ((showing && showing.word) || '');
+  if (!wordText) return;
+  const word = encodeURIComponent(wordText);
   // type=1 美音, type=2 英音 (有道词典)
   const audioType = type === 'uk' ? 2 : 1;
   const url = 'https://dict.youdao.com/dictvoice?audio=' + word + '&type=' + audioType;
@@ -734,16 +760,17 @@ function mark(type) {
     return;
   }
   const w = list[current];
-  if (type !== 'next') {
+  const judged = type === 'uncertain' || type === 'familiar' || type === 'mastered';
+  if (judged && w) {
     statusMap[w.word] = type;
     try { localStorage.setItem('wordStatus', JSON.stringify(statusMap)); } catch(e) {}
+    bumpTodayNew();
+    if (sessionLeft > 0) sessionLeft -= 1;
   }
   current = (current + 1) % list.length;
   saveProgress('learn');
-  bumpTodayNew();
-  if (sessionLeft > 0) sessionLeft -= 1;
   updateStats();
-  if (sessionLeft <= 0) {
+  if (judged && sessionLeft <= 0) {
     const note = document.getElementById('homeNote');
     showScreen('home');
     if (note) note.textContent = '这一组学完了。还想继续的话，再点一次「再学一组」。';
