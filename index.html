@@ -113,6 +113,7 @@ textarea{width:100%;min-height:100px;padding:12px;border:1px solid var(--border)
 .study-count{font-size:13px;font-weight:700;color:var(--accent);background:var(--card);border:1px solid var(--border);border-radius:999px;padding:6px 10px}
 .actions{flex-wrap:wrap}
 .actions .btn{min-width:30%}
+.mark-note{width:100%;max-width:420px;margin-top:10px;font-size:12px;line-height:1.55;color:var(--sub);text-align:center}
 #progressPanel>div,#listPanel>div,#catManagePanel>div,#importPanel>div{background:var(--card);color:var(--text)}
 #listPanel>div>div:first-child{background:var(--card) !important;border-bottom-color:var(--border) !important}
 #debug{display:none}
@@ -271,8 +272,9 @@ textarea{width:100%;min-height:100px;padding:12px;border:1px solid var(--border)
     <button class="btn btn-uncertain" id="btnUncertain">不确定</button>
     <button class="btn btn-familiar" id="btnFamiliar">熟悉</button>
     <button class="btn btn-mastered" id="btnMastered">已掌握</button>
-    <button class="btn" id="btnNext" style="background:#e0e7ff;color:#3730a3">下一个</button>
+    <button class="btn" id="btnNext" style="background:#e0e7ff;color:#3730a3">跳过</button>
   </div>
+  <p class="mark-note">不确定、熟悉还会再考。已掌握不再进入复习。跳过什么都不记。</p>
 </div>
 <div class="test-container" id="testMode">
   <div class="study-bar">
@@ -370,11 +372,17 @@ function bumpTodayNew() {
     localStorage.setItem(k, String(n));
   } catch (e) {}
 }
-function learnedWords() {
+function markedWords() {
   return (words || []).filter(w => w && statusMap[w.word]);
 }
+function reviewWords() {
+  return (words || []).filter(w => {
+    const s = w && statusMap[w.word];
+    return s === 'familiar' || s === 'uncertain';
+  });
+}
 function reviewBatchSize() {
-  return Math.min(8, learnedWords().length);
+  return Math.min(8, reviewWords().length);
 }
 function reviewedToday() {
   try { return localStorage.getItem('lastReviewDate') === todayKey(); } catch (e) { return false; }
@@ -383,7 +391,8 @@ function reviewedToday() {
 function renderHome() {
   const plan = getPlan();
   const done = todayNewCount();
-  const learned = learnedWords().length;
+  const marked = markedWords().length;
+  const reviewableN = reviewWords().length;
   const batch = reviewBatchSize();
   const hello = document.getElementById('homeHello');
   if (hello) {
@@ -397,7 +406,6 @@ function renderHome() {
   const lib = document.getElementById('libCount');
   const total = (words && words.length) || 0;
   if (lib) lib.textContent = total;
-  const marked = learned;
   const deck = document.getElementById('deckDone');
   if (deck) deck.textContent = marked;
   const pct = total ? Math.round(marked / total * 100) : 0;
@@ -428,13 +436,14 @@ function renderHome() {
   const learnBtn = document.getElementById('btnLearnDirect');
   const remain = Math.max(0, plan - done);
   if (copy) {
-    if (!learned) copy.textContent = '还没有标记过的词。先学新词，复习会在那之后出现。盲测只给单词，核心感觉先藏着。';
-    else if (reviewedToday()) copy.textContent = '今天的复习做过了（' + batch + ' 个里的这一轮）。还可以再来一轮，或者直接学新词。';
-    else copy.textContent = '已学过 ' + learned + ' 个。今天建议先盲测 ' + batch + ' 个：只看单词，想得起来再翻开。答不上的会记成不确定。';
+    if (!marked) copy.textContent = '还没有标记过的词。不确定和熟悉会进入以后的复习，已掌握不再考，跳过不记录。';
+    else if (!reviewableN) copy.textContent = '标记过的 ' + marked + ' 个都已掌握，不会再抽进复习。';
+    else if (reviewedToday()) copy.textContent = '今天的复习做过了（这一轮最多 ' + batch + ' 个）。熟悉和不确定还会再来，已掌握的不再考。';
+    else copy.textContent = '可复习 ' + reviewableN + ' 个：熟悉和不确定会抽到，已掌握的不会。今天建议先盲测 ' + batch + ' 个。';
   }
   if (reviewBtn) {
-    reviewBtn.disabled = !learned;
-    reviewBtn.textContent = !learned ? '还没有可复习的词' : (reviewedToday() ? '再复习一轮，然后学新词' : '先复习 ' + batch + ' 个，再学新词');
+    reviewBtn.disabled = !reviewableN;
+    reviewBtn.textContent = !reviewableN ? '没有需要复习的词' : (reviewedToday() ? '再复习一轮，然后学新词' : '先复习 ' + batch + ' 个，再学新词');
   }
   if (learnBtn) {
     learnBtn.textContent = remain > 0 ? '直接学今天的新词 · 还剩 ' + remain : '今日计划已完成 · 再学一组';
@@ -463,23 +472,23 @@ function updateStudyBar() {
   const prev = document.getElementById('btnPrev');
   if (inReview) {
     if (title) title.textContent = '复习盲测';
-    if (sub) sub.textContent = '记得点熟悉，忘了点不确定';
+    if (sub) sub.textContent = '熟悉还会再考，已掌握就不再考';
     if (count) count.textContent = '剩 ' + reviewQueue.length;
     if (next) next.textContent = '跳过';
     if (prev) prev.style.display = 'none';
   } else {
     if (title) title.textContent = '今日新词';
-    if (sub) sub.textContent = '点卡片看核心感觉和想象画面';
+    if (sub) sub.textContent = '三个判断会记下，跳过不记';
     if (count) count.textContent = '本组剩 ' + sessionLeft;
-    if (next) next.textContent = '下一个';
+    if (next) next.textContent = '跳过';
     if (prev) prev.style.display = '';
   }
 }
 
 function beginReview(thenLearn) {
-  const learned = learnedWords();
-  if (!learned.length) return false;
-  const shuffled = learned.slice().sort(() => Math.random() - 0.5);
+  const pool = reviewWords();
+  if (!pool.length) return false;
+  const shuffled = pool.slice().sort(() => Math.random() - 0.5);
   reviewQueue = shuffled.slice(0, Math.min(8, shuffled.length));
   inReview = true;
   continueAfterReview = !!thenLearn;
@@ -512,7 +521,7 @@ function finishReview() {
   }
   const note = document.getElementById('homeNote');
   showScreen('home');
-  if (note) note.textContent = '复习结束。答不上的已记成不确定。';
+  if (note) note.textContent = '复习结束。不确定和熟悉还会再考，已掌握的不再抽。';
 }
 
 function paintWord(w, hintText) {
@@ -556,16 +565,20 @@ function renderReview() {
   updateStudyBar();
 }
 
-function handleReview(known) {
+function handleReview(type) {
   const w = reviewQueue.shift();
-  if (!known) {
-    // 答不上，塞回当天队列：标记为不确定，并优先出现
-    statusMap[w.word] = 'uncertain';
-    try { localStorage.setItem('wordStatus', JSON.stringify(statusMap)); } catch(e) {}
-    // 简单地把 current 指到它（如果在当前列表）
-    const list = getFilteredWords();
-    const idx = list.findIndex(x => x.word === w.word);
-    if (idx >= 0) current = idx;
+  if (!w) {
+    finishReview();
+    return;
+  }
+  if (type === 'uncertain' || type === 'familiar' || type === 'mastered') {
+    statusMap[w.word] = type;
+    try { localStorage.setItem('wordStatus', JSON.stringify(statusMap)); } catch (e) {}
+    if (type === 'uncertain') {
+      const list = getFilteredWords();
+      const idx = list.findIndex(x => x.word === w.word);
+      if (idx >= 0) current = idx;
+    }
   }
   if (reviewQueue.length) renderReview();
   else finishReview();
@@ -748,7 +761,7 @@ function mark(type) {
       else finishReview();
       return;
     }
-    handleReview(type === 'familiar' || type === 'mastered');
+    handleReview(type);
     return;
   }
   const list = getFilteredWords();
