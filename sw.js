@@ -1,4 +1,4 @@
-const CACHE = 'word-app-v3';
+const CACHE = 'word-app-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
